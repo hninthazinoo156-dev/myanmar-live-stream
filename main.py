@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from datetime import datetime, time as dtime, timedelta
+from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
@@ -36,6 +36,17 @@ API_RESULT = "https://api.thaistock2d.com/2d_result"
 SESSIONS = [(dtime(9, 15), dtime(12, 10)), (dtime(13, 45), dtime(16, 40))]
 ROUNDS = ["11:00", "12:01", "15:00", "16:30"]
 ALWAYS = os.environ.get("ALWAYS_STREAM", "0") == "1"
+# SET (Stock Exchange of Thailand) holidays: no trading, so no 2D rounds.
+# 31 Dec 2026 + the 18 Bank of Thailand / SET holidays for 2027.
+SET_HOLIDAYS = {
+    date(2026, 12, 31),
+    date(2027, 1, 1), date(2027, 2, 22), date(2027, 4, 6),
+    date(2027, 4, 13), date(2027, 4, 14), date(2027, 4, 15),
+    date(2027, 5, 3), date(2027, 5, 4), date(2027, 5, 20),
+    date(2027, 6, 3), date(2027, 7, 19), date(2027, 7, 28),
+    date(2027, 8, 12), date(2027, 10, 13), date(2027, 10, 25),
+    date(2027, 12, 6), date(2027, 12, 10), date(2027, 12, 31),
+}
 DRY_RUN = os.environ.get("DRY_RUN", "0") == "1"
 
 # Dark green / gold theme (matches the Myanmar Live app)
@@ -132,8 +143,12 @@ class Data:
             log(f"API fetch failed ({type(e).__name__}); keeping last data")
 
 
+def trading_day(day):
+    return day.weekday() < 5 and day not in SET_HOLIDAYS
+
+
 def market_open(now):
-    if now.weekday() >= 5:
+    if not trading_day(now.date()):
         return False
     t = now.time()
     return (dtime(9, 30) <= t <= dtime(12, 1)) or (dtime(14, 0) <= t <= dtime(16, 30))
@@ -141,9 +156,9 @@ def market_open(now):
 
 def next_round(now):
     """Next official round datetime (today or next weekday)."""
-    for add in range(0, 8):
+    for add in range(0, 14):
         day = (now + timedelta(days=add)).date()
-        if day.weekday() >= 5:
+        if not trading_day(day):
             continue
         for r in ROUNDS:
             hh, mm = map(int, r.split(":"))
@@ -154,16 +169,16 @@ def next_round(now):
 
 
 def in_session(now):
-    if now.weekday() >= 5:
+    if not trading_day(now.date()):
         return False
     t = now.time()
     return any(start <= t < end for start, end in SESSIONS)
 
 
 def next_session_start(now):
-    for add in range(0, 8):
+    for add in range(0, 14):
         day = (now + timedelta(days=add)).date()
-        if day.weekday() >= 5:
+        if not trading_day(day):
             continue
         for start, _end in SESSIONS:
             dt = datetime(day.year, day.month, day.day, start.hour, start.minute, tzinfo=TZ)
