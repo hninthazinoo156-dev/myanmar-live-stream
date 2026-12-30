@@ -8,6 +8,9 @@ Outside sessions ffmpeg stops (unless ALWAYS_STREAM=1, which keeps a
 
 Env:
   YOUTUBE_STREAM_KEY  required for real streaming (never logged)
+  YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN
+                      optional; enables the live-chat auto-reply bot
+                      (chat_bot.py). Missing = bot off, streamer unchanged.
   ALWAYS_STREAM       1 = stream slate outside sessions (default 0)
   DRY_RUN             1 = print ffmpeg command (key masked) + render one
                       sample frame, then exit
@@ -27,6 +30,8 @@ from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
+
+from chat_bot import start_chat_bot
 
 TZ = ZoneInfo("Asia/Yangon")
 W, H = 1280, 720
@@ -370,11 +375,14 @@ def main():
             time.sleep(3600)
 
     streamer = Streamer(key)
+    chat_bot = start_chat_bot(log, lambda: in_session(datetime.now(TZ)))
     stopping = {"flag": False}
 
     def on_signal(signum, _frame):
         log(f"Signal {signum} received, shutting down")
         stopping["flag"] = True
+        if chat_bot:
+            chat_bot.stop()
         streamer.stop()
 
     signal.signal(signal.SIGTERM, on_signal)
@@ -414,6 +422,8 @@ def main():
             time.sleep(max(0.0, frame_interval - elapsed))
         else:
             time.sleep(20)  # idle check cadence outside sessions
+    if chat_bot:
+        chat_bot.stop()
     streamer.stop()
     log("Bye.")
 
